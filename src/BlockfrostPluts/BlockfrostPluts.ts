@@ -105,32 +105,32 @@ async function getUtxoFromBlockfrostJson(
 export class BlockfrostPluts
     implements ITxRunnerProvider, ISubmitTx, IGetProtocolParameters
 {
-    readonly network: "mainnet" | "preview" | "preprod" | "sanchonet";
+    readonly network: "mainnet" | "preview" | "preprod" | "sanchonet" | "testnet";
     readonly url: string;
-    readonly projectId: string;
+    readonly projectId: string | undefined;
 
-    constructor({ projectId, customBackend, network }: BlockfrostOptions )
+    constructor({ projectId, customBackend, network: explicitNetwork }: BlockfrostOptions )
     {
-        if( typeof projectId !== "string" && typeof customBackend !== "string" ) throw new Error("blockfrost projectId not a string");
-
-        network ??= "mainnet";
-        if( typeof projectId === "string" )
-        {
-            network = (
-                projectId.startsWith("mainnet") ? "mainnet" :
-                projectId.startsWith("preprod") ? "preprod" :
-                projectId.startsWith("preview") ? "preview" :
-                projectId.startsWith("sanchonet") ? "sanchonet" : ("" as any)
-            );
-            if( (network as any) === "" ) throw new Error("invalid projectId");
-        }
+        const inferredNetwork = (
+            projectId?.startsWith("mainnet") ? "mainnet" :
+            projectId?.startsWith("preprod") ? "preprod" :
+            projectId?.startsWith("preview") ? "preview" :
+            projectId?.startsWith("sanchonet") ? "sanchonet" :
+            projectId?.startsWith("testnet") ? "testnet" : ""
+        );
+        const network = explicitNetwork ?? inferredNetwork;
+        if( !network ) throw new Error("blockfrost network not inferable; pass network or a projectId");
+        if( projectId !== undefined && typeof projectId !== "string" ) throw new Error("blockfrost projectId not a string");
+        if( customBackend !== undefined && typeof customBackend !== "string" ) throw new Error("blockfrost customBackend not a string");
 
         const url = customBackend ?? (
-            network === "mainnet" ? "https://cardano-mainnet.blockfrost.io/api/v0": 
-            network === "preprod" ? "https://cardano-preprod.blockfrost.io/api/v0": 
-            network === "preview" ? "https://cardano-preview.blockfrost.io/api/v0":
-            "https://cardano-mainnet.blockfrost.io/api/v0"
+            network === "mainnet" ? "https://cardano-mainnet.blockfrost.io/api/v0" :
+            network === "preprod" ? "https://cardano-preprod.blockfrost.io/api/v0" :
+            network === "preview" ? "https://cardano-preview.blockfrost.io/api/v0" :
+            network === "sanchonet" ? "https://cardano-sanchonet.blockfrost.io/api/v0" :
+            network === "testnet" ? "https://cardano-preprod.blockfrost.io/api/v0" : ""
         );
+        if( !url ) throw new Error("blockfrost backend URL missing");
 
         Object.defineProperties(
             this, {
@@ -147,7 +147,7 @@ export class BlockfrostPluts
                     configurable: false,
                 },
                 projectId: {
-                    value: projectId ?? "",
+                    value: projectId,
                     writable: false,
                     enumerable: true,
                     configurable: false,
@@ -164,7 +164,7 @@ export class BlockfrostPluts
             method: "POST",
             headers: {
                 "Content-Type": "application/cbor",
-                "project_id": this.projectId
+                ...(this.projectId ? { "project_id": this.projectId } : {})
             },
             body: tx.toCbor().buffer as ArrayBuffer
         });
@@ -181,7 +181,7 @@ export class BlockfrostPluts
             headers: {
                 "Content-Type": "application/cbor",
                 "Accept": "application/json",
-                "project_id": this.projectId
+                ...(this.projectId ? { "project_id": this.projectId } : {})
             },
             body: tx.toCbor().toString()
         });
@@ -193,7 +193,7 @@ export class BlockfrostPluts
     {
         const res = await fetch(url, {
             headers: {
-                "project_id": this.projectId
+                ...(this.projectId ? { "project_id": this.projectId } : {})
             }
         });
         if (!res.ok) throw res.statusText + await res.text();
@@ -305,7 +305,7 @@ export class BlockfrostPluts
     }
     
     /** @since 0.1.0 */
-    async resolveUtxos(utxos: CanResolveToUTxO[]): Promise<UTxO[]>
+    async resolveUtxos(utxos: any[]): Promise<any[]>
     {
         const refs = utxos.map( u => {
             const [ id, idx ] = forceTxOutRefStr( u ).split("#");
@@ -358,7 +358,7 @@ export class BlockfrostPluts
     }
 
     /** @since 0.1.0 */
-    resolveDatumHashes( hashes: Hash32[] ): Promise<{ hash: string; datum: CanBeData; }[]>
+    resolveDatumHashes( hashes: any[] ): Promise<{ hash: string; datum: CanBeData; }[]>
     {
         return Promise.all(
             hashes.map( async h => {
